@@ -1,0 +1,1349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AURA - Interactive 3D Particle Gestures</title>
+  
+  <!-- Modern Typography and Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet" />
+
+  <!-- Three.js Library -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" crossorigin="anonymous"></script>
+  <!-- OrbitControls -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" crossorigin="anonymous"></script>
+
+  <!-- MediaPipe Hands & Camera Utils -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <style>
+    /* Design Tokens */
+    :root {
+      --bg-dark: #08080f;
+      --panel-bg: rgba(12, 12, 26, 0.65);
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --accent-glow: rgba(168, 85, 247, 0.6);
+      --accent-color: #a855f7;
+      --accent-hover: #c084fc;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --success: #10b981;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --glass-blur: blur(20px);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      font-family: 'Outfit', sans-serif;
+      color: var(--text-main);
+    }
+
+    /* 3D Canvas Background */
+    #canvas-container {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    /* Glassmorphic Layout Grid */
+    #app-container {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+      pointer-events: none; /* Let clicks pass through to 3D orbit controls */
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      grid-template-rows: 80px 1fr;
+      padding: 24px;
+      gap: 20px;
+    }
+
+    #app-container * {
+      pointer-events: auto; /* Enable clicks back for UI components */
+    }
+
+    /* Header Bar */
+    header {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--panel-bg);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 0 24px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    }
+
+    .logo-container {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-glow {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background-color: var(--accent-color);
+      box-shadow: 0 0 12px 4px var(--accent-glow);
+      animation: pulse 2s infinite ease-in-out;
+    }
+
+    h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      background: linear-gradient(to right, #ffffff, var(--accent-hover));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .status-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 500;
+      background: rgba(255, 255, 255, 0.05);
+      padding: 6px 14px;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background-color: var(--warning);
+    }
+
+    .status-dot.active {
+      background-color: var(--success);
+      box-shadow: 0 0 8px var(--success);
+    }
+
+    .status-dot.error {
+      background-color: var(--danger);
+      box-shadow: 0 0 8px var(--danger);
+    }
+
+    /* Sidebar Controls */
+    .sidebar {
+      background: var(--panel-bg);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+      overflow-y: auto;
+      max-height: calc(100vh - 144px);
+    }
+
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .section-title span {
+      font-size: 18px;
+    }
+
+    /* Control Panel Cards */
+    .control-card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* Shape Buttons Grid */
+    .shape-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .shape-btn {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.05);
+      border-radius: 12px;
+      padding: 14px 10px;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .shape-btn:hover {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateY(-2px);
+    }
+
+    .shape-btn.active {
+      background: rgba(168, 85, 247, 0.15);
+      border-color: var(--accent-color);
+      box-shadow: 0 0 15px rgba(168, 85, 247, 0.3), inset 0 0 8px rgba(168, 85, 247, 0.2);
+      color: #fff;
+    }
+
+    .shape-btn span {
+      font-size: 24px;
+      transition: transform 0.3s ease;
+    }
+
+    .shape-btn.active span {
+      transform: scale(1.1);
+    }
+
+    /* Custom Colors section */
+    .color-picker-container {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: rgba(0, 0, 0, 0.2);
+      padding: 10px;
+      border-radius: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .color-well {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .color-well input[type="color"] {
+      position: absolute;
+      top: -10px;
+      left: -10px;
+      width: 80px;
+      height: 80px;
+      cursor: pointer;
+      border: none;
+      background: none;
+    }
+
+    .preset-colors {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      cursor: pointer;
+      border: 2px solid transparent;
+      transition: all 0.2s;
+    }
+
+    .preset-dot:hover {
+      transform: scale(1.2);
+    }
+
+    .preset-dot.active {
+      border-color: #fff;
+      box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+    }
+
+    /* Slider styling */
+    .slider-group {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .custom-slider {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.1);
+      outline: none;
+      transition: background 0.3s;
+    }
+
+    .custom-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--accent-color);
+      box-shadow: 0 0 8px var(--accent-glow);
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+
+    .custom-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+      background: var(--accent-hover);
+    }
+
+    /* Hand HUD Feedback */
+    .hud-bar-container {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 12px;
+      padding: 12px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .hud-bar-bg {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .hud-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(to right, var(--accent-color), #06b6d4);
+      border-radius: 4px;
+      transition: width 0.1s ease-out;
+      box-shadow: 0 0 8px rgba(168, 85, 247, 0.5);
+    }
+
+    /* Webcam Preview Frame */
+    .webcam-container {
+      position: absolute;
+      bottom: 24px;
+      right: 24px;
+      width: 180px;
+      height: 135px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--panel-border);
+      background: rgba(0, 0, 0, 0.4);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+      z-index: 10;
+      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .webcam-container.collapsed {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      bottom: 24px;
+      right: 24px;
+    }
+
+    .webcam-video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* Mirror camera */
+    }
+
+    .webcam-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      transform: scaleX(-1); /* Match mirrored video */
+      pointer-events: none;
+    }
+
+    .webcam-toggle-btn {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      z-index: 15;
+      background: rgba(0, 0, 0, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      color: white;
+      border-radius: 50%;
+      width: 28px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.3s;
+    }
+
+    .webcam-toggle-btn:hover {
+      background: var(--accent-color);
+    }
+
+    /* Help Banner overlay */
+    .interaction-help {
+      position: absolute;
+      bottom: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 12, 26, 0.55);
+      backdrop-filter: var(--glass-blur);
+      -webkit-backdrop-filter: var(--glass-blur);
+      border: 1px solid var(--panel-border);
+      padding: 10px 24px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.5px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+      z-index: 5;
+    }
+
+    .interaction-help span {
+      color: var(--accent-color);
+      font-size: 18px;
+    }
+
+    /* Keyframe Animations */
+    @keyframes pulse {
+      0%, 100% {
+        transform: scale(1);
+        opacity: 0.8;
+      }
+      50% {
+        transform: scale(1.25);
+        opacity: 1;
+        box-shadow: 0 0 18px 6px var(--accent-glow);
+      }
+    }
+
+    /* Custom scrollbars for sidebars */
+    .sidebar::-webkit-scrollbar {
+      width: 6px;
+    }
+    .sidebar::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .sidebar::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 3px;
+    }
+    .sidebar::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.2);
+    }
+
+    /* Responsive */
+    @media (max-width: 768px) {
+      #app-container {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto 1fr;
+        padding: 12px;
+        gap: 12px;
+      }
+      .sidebar {
+        max-height: 250px;
+        overflow-y: auto;
+      }
+      .webcam-container {
+        bottom: 12px;
+        right: 12px;
+        width: 120px;
+        height: 90px;
+      }
+      .interaction-help {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 3D Canvas Background -->
+  <div id="canvas-container"></div>
+
+  <!-- HUD Interface Overlay -->
+  <div id="app-container">
+    
+    <!-- Top Header -->
+    <header>
+      <div class="logo-container">
+        <div class="logo-glow"></div>
+        <h1>AURA</h1>
+      </div>
+      <div class="status-badge">
+        <div id="status-dot" class="status-dot"></div>
+        <span id="status-text">Webcam Setup...</span>
+      </div>
+    </header>
+
+    <!-- Controls Sidebar -->
+    <aside class="sidebar">
+      
+      <!-- Templates -->
+      <div class="control-card">
+        <div class="section-title">
+          <span class="material-symbols-outward">shapes</span> Shape Templates
+        </div>
+        <div class="shape-grid">
+          <button class="shape-btn active" data-template="heart">
+            <span class="shape-icon">❤️</span>
+            Heart
+          </button>
+          <button class="shape-btn" data-template="flower">
+            <span class="shape-icon">🌸</span>
+            Flower
+          </button>
+          <button class="shape-btn" data-template="saturn">
+            <span class="shape-icon">🪐</span>
+            Saturn
+          </button>
+          <button class="shape-btn" data-template="buddha">
+            <span class="shape-icon">🧘</span>
+            Buddha
+          </button>
+          <button class="shape-btn" data-template="fireworks">
+            <span class="shape-icon">🎆</span>
+            Fireworks
+          </button>
+        </div>
+      </div>
+
+      <!-- Color Settings -->
+      <div class="control-card">
+        <div class="section-title">
+          <span class="material-symbols-outward">palette</span> Particle Color
+        </div>
+        <div class="color-picker-container">
+          <div class="color-well">
+            <input type="color" id="particle-color-picker" value="#a855f7">
+          </div>
+          <div class="preset-colors">
+            <div class="preset-dot active" style="background-color: #a855f7;" data-color="#a855f7"></div>
+            <div class="preset-dot" style="background-color: #06b6d4;" data-color="#06b6d4"></div>
+            <div class="preset-dot" style="background-color: #f59e0b;" data-color="#f59e0b"></div>
+            <div class="preset-dot" style="background-color: #10b981;" data-color="#10b981"></div>
+            <div class="preset-dot" style="background-color: #ec4899;" data-color="#ec4899"></div>
+            <div class="preset-dot" style="background-color: #3b82f6;" data-color="#3b82f6"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- System Sliders -->
+      <div class="control-card">
+        <div class="section-title">
+          <span class="material-symbols-outward">settings</span> Simulation Settings
+        </div>
+        
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Particle Size</span>
+            <span id="val-size">0.05</span>
+          </div>
+          <input type="range" id="slider-size" class="custom-slider" min="0.01" max="0.15" step="0.005" value="0.05">
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Transition Speed</span>
+            <span id="val-speed">0.05</span>
+          </div>
+          <input type="range" id="slider-speed" class="custom-slider" min="0.01" max="0.15" step="0.005" value="0.05">
+        </div>
+
+        <div class="slider-group">
+          <div class="slider-header">
+            <span>Base Noise / Turbulence</span>
+            <span id="val-noise">0.15</span>
+          </div>
+          <input type="range" id="slider-noise" class="custom-slider" min="0.0" max="0.5" step="0.01" value="0.15">
+        </div>
+      </div>
+
+      <!-- Gesture HUD meters -->
+      <div class="control-card">
+        <div class="section-title">
+          <span class="material-symbols-outward">gesture</span> Gesture Inputs
+        </div>
+        
+        <div class="hud-bar-container">
+          <div class="hud-header">
+            <span>Left Hand (Scale Control)</span>
+            <span id="left-tension-val">Idle</span>
+          </div>
+          <div class="hud-bar-bg">
+            <div id="left-hud-fill" class="hud-bar-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-bar-container">
+          <div class="hud-header">
+            <span>Right Hand (Turbulence Control)</span>
+            <span id="right-tension-val">Idle</span>
+          </div>
+          <div class="hud-bar-bg">
+            <div id="right-hud-fill" class="hud-bar-fill"></div>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+    <!-- Center help display -->
+    <div class="interaction-help">
+      <span class="material-symbols-outward">info</span>
+      <p id="help-text">Enable camera to control system with gestures. Drag to rotate scene.</p>
+    </div>
+
+    <!-- Hidden native elements for camera stream -->
+    <div id="webcam-window" class="webcam-container">
+      <button id="webcam-toggle-btn" class="webcam-toggle-btn" title="Toggle Preview">
+        <span class="material-symbols-outward" style="font-size: 16px;">visibility</span>
+      </button>
+      <video id="video-input" class="webcam-video" autoplay playsinline muted></video>
+      <canvas id="skeleton-canvas" class="webcam-canvas"></canvas>
+    </div>
+
+  </div>
+
+  <!-- JavaScript Code -->
+  <script>
+    // --- Global Configuration & State ---
+    const PARTICLE_COUNT = 8000;
+    const STATE = {
+      activeTemplate: 'heart',
+      currentColor: '#a855f7',
+      particleSize: 0.05,
+      transitionSpeed: 0.05,
+      baseNoise: 0.15,
+      
+      // Hand tracking metrics
+      leftHand: { active: false, tension: 0.5, rawTension: 0.5, pos: new THREE.Vector3() },
+      rightHand: { active: false, tension: 0.5, rawTension: 0.5, pos: new THREE.Vector3() },
+      
+      // Fallback animations
+      scaleLerped: 1.0,
+      noiseLerped: 0.15,
+      time: 0
+    };
+
+    // --- Particle Shape Library Generators ---
+    const SHAPE_TEMPLATES = {
+      heart: generateHeart(PARTICLE_COUNT),
+      flower: generateFlower(PARTICLE_COUNT),
+      saturn: generateSaturn(PARTICLE_COUNT),
+      buddha: generateBuddha(PARTICLE_COUNT),
+      fireworks: generateFireworks(PARTICLE_COUNT)
+    };
+
+    // 1. HEART SHAPE
+    function generateHeart(count) {
+      const arr = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const u = Math.PI * Math.random();
+        const v = 2 * Math.PI * Math.random();
+        const sinU = Math.sin(u);
+        const x = 16 * Math.pow(sinU, 3) * Math.cos(v);
+        const z = 16 * Math.pow(sinU, 3) * Math.sin(v);
+        const y = 13 * Math.cos(u) - 5 * Math.cos(2*u) - 2 * Math.cos(3*u) - Math.cos(4*u);
+        
+        const scale = 0.14;
+        arr[i * 3] = x * scale;
+        arr[i * 3 + 1] = (y + 2) * scale;
+        arr[i * 3 + 2] = z * scale;
+      }
+      return arr;
+    }
+
+    // 2. FLOWER SHAPE
+    function generateFlower(count) {
+      const arr = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        const theta = i * 2.399963; // Golden angle
+        const r = 3.2 * Math.sqrt(i / count);
+        const petals = 8;
+        const petalShape = 1 + 0.35 * Math.cos(petals * theta);
+        const radius = r * petalShape;
+        
+        const x = radius * Math.cos(theta);
+        const z = radius * Math.sin(theta);
+        const y = 0.8 * Math.sin(petals * theta) * Math.pow(r / 3.2, 2) + (3.2 - r) * 0.2 - 0.4;
+        
+        arr[i * 3] = x;
+        arr[i * 3 + 1] = y;
+        arr[i * 3 + 2] = z;
+      }
+      return arr;
+    }
+
+    // 3. SATURN SHAPE
+    function generateSaturn(count) {
+      const arr = new Float32Array(count * 3);
+      const sphereCount = Math.floor(count * 0.6);
+      for (let i = 0; i < count; i++) {
+        if (i < sphereCount) {
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(Math.random() * 2 - 1);
+          const r = 1.25 * Math.cbrt(Math.random());
+          arr[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+          arr[i * 3 + 1] = r * Math.sin(phi) * Math.sin(theta);
+          arr[i * 3 + 2] = r * Math.cos(phi);
+        } else {
+          const rIn = 2.0;
+          const rOut = 4.0;
+          const r = rIn + Math.random() * (rOut - rIn);
+          const theta = Math.random() * Math.PI * 2;
+          const x = r * Math.cos(theta);
+          const z = r * Math.sin(theta);
+          const y = (Math.random() - 0.5) * 0.12;
+          
+          // Tilt ring by 22 deg
+          const angle = 22 * Math.PI / 180;
+          arr[i * 3] = x;
+          arr[i * 3 + 1] = y * Math.cos(angle) - z * Math.sin(angle);
+          arr[i * 3 + 2] = y * Math.sin(angle) + z * Math.cos(angle);
+        }
+      }
+      return arr;
+    }
+
+    // 4. BUDDHA SILHOUETTE SHAPE
+    function generateBuddha(count) {
+      const arr = new Float32Array(count * 3);
+      const baseCount = Math.floor(count * 0.3);
+      const torsoCount = Math.floor(count * 0.35);
+      const armsCount = Math.floor(count * 0.1);
+      const headCount = Math.floor(count * 0.15);
+      const usnishaCount = Math.floor(count * 0.03);
+      const haloCount = count - baseCount - torsoCount - armsCount - headCount - usnishaCount;
+      
+      let idx = 0;
+      function randomInSphere(rX, rY, rZ, cX, cY, cZ) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(Math.random() * 2 - 1);
+        const r = Math.cbrt(Math.random());
+        return [
+          cX + r * rX * Math.sin(phi) * Math.cos(theta),
+          cY + r * rY * Math.sin(phi) * Math.sin(theta),
+          cZ + r * rZ * Math.cos(phi)
+        ];
+      }
+
+      // Base lotus seat
+      for (let i = 0; i < baseCount; i++) {
+        const p = randomInSphere(2.0, 0.35, 1.6, 0, -1.0, 0);
+        arr[idx++] = p[0]; arr[idx++] = p[1]; arr[idx++] = p[2];
+      }
+      // Torso cone
+      for (let i = 0; i < torsoCount; i++) {
+        const y = Math.random() * 1.5 - 0.7; // -0.7 to 0.8
+        const taper = (0.8 - y) * 0.45 + 0.35;
+        const theta = Math.random() * Math.PI * 2;
+        const r = Math.sqrt(Math.random()) * taper;
+        arr[idx++] = r * Math.cos(theta);
+        arr[idx++] = y + 0.1;
+        arr[idx++] = r * Math.sin(theta) * 0.8;
+      }
+      // Folded hands loop
+      for (let i = 0; i < armsCount; i++) {
+        const t = Math.PI * (0.15 + 0.7 * Math.random());
+        const r = 0.8 + (Math.random() - 0.5) * 0.12;
+        arr[idx++] = r * Math.cos(t - Math.PI / 2);
+        arr[idx++] = -0.55 + (Math.random() - 0.5) * 0.1;
+        arr[idx++] = r * Math.sin(t - Math.PI / 2) * 0.55 + 0.32;
+      }
+      // Head
+      for (let i = 0; i < headCount; i++) {
+        const p = randomInSphere(0.42, 0.52, 0.42, 0, 1.25, 0);
+        arr[idx++] = p[0]; arr[idx++] = p[1]; arr[idx++] = p[2];
+      }
+      // Usnisha bump
+      for (let i = 0; i < usnishaCount; i++) {
+        const p = randomInSphere(0.15, 0.15, 0.15, 0, 1.8, 0);
+        arr[idx++] = p[0]; arr[idx++] = p[1]; arr[idx++] = p[2];
+      }
+      // Halo behind
+      for (let i = 0; i < haloCount; i++) {
+        const r = Math.sqrt(Math.random()) * 1.5;
+        const theta = Math.random() * Math.PI * 2;
+        arr[idx++] = r * Math.cos(theta);
+        arr[idx++] = 0.95 + r * Math.sin(theta);
+        arr[idx++] = -0.45 + (Math.random() - 0.5) * 0.05;
+      }
+      return arr;
+    }
+
+    // 5. FIREWORKS SHAPE
+    function generateFireworks(count) {
+      const arr = new Float32Array(count * 3);
+      const spokes = 24;
+      const partSpoke = Math.floor(count * 0.72 / spokes);
+      const core = count - (spokes * partSpoke);
+      
+      let idx = 0;
+      // Core cluster
+      for (let i = 0; i < core; i++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(Math.random() * 2 - 1);
+        const r = 0.45 * Math.cbrt(Math.random());
+        arr[idx++] = r * Math.sin(phi) * Math.cos(theta);
+        arr[idx++] = r * Math.sin(phi) * Math.sin(theta);
+        arr[idx++] = r * Math.cos(phi);
+      }
+      // Expanding rays
+      for (let s = 0; s < spokes; s++) {
+        const theta = Math.random() * Math.PI * 2;
+        const phi = Math.acos(Math.random() * 2 - 1);
+        const dx = Math.sin(phi) * Math.cos(theta);
+        const dy = Math.sin(phi) * Math.sin(theta);
+        const dz = Math.cos(phi);
+        
+        for (let p = 0; p < partSpoke; p++) {
+          const dist = 0.15 + 3.5 * Math.pow(Math.random(), 1.6);
+          const dev = 0.06 * dist;
+          arr[idx++] = dx * dist + (Math.random() - 0.5) * dev;
+          arr[idx++] = dy * dist + (Math.random() - 0.5) * dev;
+          arr[idx++] = dz * dist + (Math.random() - 0.5) * dev;
+        }
+      }
+      return arr;
+    }
+
+    // --- WebGL Setup (Three.js) ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    
+    // Smooth camera positioning
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 0, 7.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // Orbit Controls
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxDistance = 15;
+    controls.minDistance = 2.5;
+
+    // Ambient and directional lighting for the scene objects
+    const ambientLight = new THREE.AmbientLight(0x1a1a2e, 1.5);
+    scene.add(ambientLight);
+    
+    const pointLight1 = new THREE.PointLight(0xa855f7, 3, 20);
+    pointLight1.position.set(5, 5, 5);
+    scene.add(pointLight1);
+
+    const pointLight2 = new THREE.PointLight(0x06b6d4, 2, 20);
+    pointLight2.position.set(-5, -5, 5);
+    scene.add(pointLight2);
+
+    // Create glowing circular particle texture
+    function createCircleTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 1.0)');
+      grad.addColorStop(0.2, 'rgba(255, 255, 255, 0.85)');
+      grad.addColorStop(0.5, 'rgba(255, 255, 255, 0.25)');
+      grad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    // Particle Setup
+    const currentPositions = new Float32Array(PARTICLE_COUNT * 3);
+    // Initialize particles randomly spread out
+    const initShape = SHAPE_TEMPLATES[STATE.activeTemplate];
+    for (let i = 0; i < PARTICLE_COUNT * 3; i++) {
+      currentPositions[i] = initShape[i] + (Math.random() - 0.5) * 5.0;
+    }
+
+    const particleGeometry = new THREE.BufferGeometry();
+    particleGeometry.setAttribute('position', new THREE.BufferAttribute(currentPositions, 3));
+
+    const particleMaterial = new THREE.PointsMaterial({
+      size: STATE.particleSize,
+      color: new THREE.Color(STATE.currentColor),
+      map: createCircleTexture(),
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    });
+
+    const particleSystem = new THREE.Points(particleGeometry, particleMaterial);
+    scene.add(particleSystem);
+
+    // Track 3D glowing sphere indicators for hands
+    const handIndicatorGeo = new THREE.SphereGeometry(0.18, 16, 16);
+    
+    const leftHandMat = new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.0 });
+    const leftHandMesh = new THREE.Mesh(handIndicatorGeo, leftHandMat);
+    scene.add(leftHandMesh);
+
+    const rightHandMat = new THREE.MeshBasicMaterial({ color: 0x06b6d4, transparent: true, opacity: 0.0 });
+    const rightHandMesh = new THREE.Mesh(handIndicatorGeo, rightHandMat);
+    scene.add(rightHandMesh);
+
+    // --- MediaPipe Hand Tracking Implementation ---
+    const videoElement = document.getElementById('video-input');
+    const skeletonCanvas = document.getElementById('skeleton-canvas');
+    const skeletonCtx = skeletonCanvas.getContext('2d');
+
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 2,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.6,
+      minTrackingConfidence: 0.6
+    });
+
+    // Handle Results
+    hands.onResults(onHandResults);
+
+    function onHandResults(results) {
+      // Set sizes for 2D Overlay canvas
+      if (skeletonCanvas.width !== videoElement.videoWidth || skeletonCanvas.height !== videoElement.videoHeight) {
+        skeletonCanvas.width = videoElement.videoWidth || 160;
+        skeletonCanvas.height = videoElement.videoHeight || 120;
+      }
+
+      skeletonCtx.clearRect(0, 0, skeletonCanvas.width, skeletonCanvas.height);
+      
+      // Reset hand status
+      STATE.leftHand.active = false;
+      STATE.rightHand.active = false;
+
+      if (results.multiHandLandmarks && results.multiHandedness) {
+        statusDot.className = 'status-dot active';
+        statusText.innerText = 'Gestures Active';
+        
+        for (let idx = 0; idx < results.multiHandLandmarks.length; idx++) {
+          const landmarks = results.multiHandLandmarks[idx];
+          const classification = results.multiHandedness[idx];
+          
+          // MediaPipe tracks hands mirrored (Left matches camera right)
+          // We distinguish Left vs Right physically:
+          // classification.label can be 'Left' or 'Right'.
+          const isRightPhysical = classification.label === 'Left'; // because of mirroring
+          const handObj = isRightPhysical ? STATE.rightHand : STATE.leftHand;
+          const handMesh = isRightPhysical ? rightHandMesh : leftHandMesh;
+
+          handObj.active = true;
+          
+          // Calculate tension (fist closing ratio)
+          // Metric: average distance of fingertips to wrist, divided by palm size (wrist to middle finger base)
+          const wrist = landmarks[0];
+          const palmBase = landmarks[9];
+          const palmLength = Math.hypot(palmBase.x - wrist.x, palmBase.y - wrist.y);
+          
+          const fingerTipsIdx = [4, 8, 12, 16, 20];
+          let totalTipDist = 0;
+          for (let tip of fingerTipsIdx) {
+            totalTipDist += Math.hypot(landmarks[tip].x - wrist.x, landmarks[tip].y - wrist.y);
+          }
+          const avgTipRatio = (totalTipDist / 5) / (palmLength || 0.1);
+
+          // Calibrate tension: avgTipRatio ranges from ~0.95 (tight fist) to ~1.9 (open hand)
+          const rawTension = avgTipRatio;
+          const minRatio = 1.0;
+          const maxRatio = 1.8;
+          // Invert: 0 is fully open (tension 0), 1 is tight fist (tension 1)
+          let calculatedTension = 1.0 - ((avgTipRatio - minRatio) / (maxRatio - minRatio));
+          calculatedTension = Math.max(0, Math.min(1, calculatedTension));
+          
+          // Smooth the tension data
+          handObj.rawTension = calculatedTension;
+          handObj.tension += (calculatedTension - handObj.tension) * 0.25;
+
+          // Compute 3D workspace position
+          // Map camera coordinates (X: 0..1, Y: 0..1) to scene coordinates
+          // Camera width is mirrored. Center is (0.5, 0.5)
+          const sceneX = (0.5 - landmarks[9].x) * 9;
+          const sceneY = (0.5 - landmarks[9].y) * 6;
+          // Z depth computed by palm size scaling (closer is larger, maps to closer Z)
+          const sceneZ = (palmLength - 0.2) * 15;
+
+          handObj.pos.set(sceneX, sceneY, sceneZ);
+
+          // Update hand indicators
+          handMesh.position.copy(handObj.pos);
+          handMesh.material.opacity += (0.8 - handMesh.material.opacity) * 0.15;
+
+          // Draw skeleton on 2D Overlay
+          drawHandSkeleton(landmarks, isRightPhysical ? '#06b6d4' : '#a855f7');
+        }
+      } else {
+        statusDot.className = 'status-dot';
+        statusText.innerText = 'Fallback (No hands)';
+      }
+
+      // Smoothly fade out meshes if inactive
+      if (!STATE.leftHand.active) leftHandMesh.material.opacity += (0.0 - leftHandMesh.material.opacity) * 0.15;
+      if (!STATE.rightHand.active) rightHandMesh.material.opacity += (0.0 - rightHandMesh.material.opacity) * 0.15;
+
+      updateHUD();
+    }
+
+    // Custom skeleton drawing inside webcam preview
+    function drawHandSkeleton(landmarks, color) {
+      skeletonCtx.strokeStyle = color;
+      skeletonCtx.lineWidth = 3;
+      skeletonCtx.fillStyle = '#ffffff';
+
+      // Connect landmarks (finger joints)
+      const connections = [
+        [0, 1], [1, 2], [2, 3], [3, 4], // Thumb
+        [0, 5], [5, 6], [6, 7], [7, 8], // Index
+        [9, 10], [10, 11], [11, 12],     // Middle
+        [13, 14], [14, 15], [15, 16],    // Ring
+        [0, 17], [17, 18], [18, 19], [19, 20], // Pinky
+        [5, 9], [9, 13], [13, 17] // Palm base connection
+      ];
+
+      for (let conn of connections) {
+        const pt1 = landmarks[conn[0]];
+        const pt2 = landmarks[conn[1]];
+        skeletonCtx.beginPath();
+        skeletonCtx.moveTo(pt1.x * skeletonCanvas.width, pt1.y * skeletonCanvas.height);
+        skeletonCtx.lineTo(pt2.x * skeletonCanvas.width, pt2.y * skeletonCanvas.height);
+        skeletonCtx.stroke();
+      }
+
+      // Draw points
+      for (let pt of landmarks) {
+        skeletonCtx.beginPath();
+        skeletonCtx.arc(pt.x * skeletonCanvas.width, pt.y * skeletonCanvas.height, 3, 0, 2 * Math.PI);
+        skeletonCtx.fill();
+      }
+    }
+
+    // Update HUD visual bars and text labels
+    function updateHUD() {
+      // Left Hand (Scale Control)
+      const leftVal = document.getElementById('left-tension-val');
+      const leftBar = document.getElementById('left-hud-fill');
+      if (STATE.leftHand.active) {
+        const tensPerc = Math.round(STATE.leftHand.tension * 100);
+        leftVal.innerText = `${tensPerc}% (Fist: ${tensPerc > 70 ? 'Closed' : 'Open'})`;
+        leftBar.style.width = `${tensPerc}%`;
+      } else {
+        leftVal.innerText = 'Idle';
+        leftBar.style.width = '0%';
+      }
+
+      // Right Hand (Turbulence Control)
+      const rightVal = document.getElementById('right-tension-val');
+      const rightBar = document.getElementById('right-hud-fill');
+      if (STATE.rightHand.active) {
+        const tensPerc = Math.round(STATE.rightHand.tension * 100);
+        rightVal.innerText = `${tensPerc}% (Fist: ${tensPerc > 70 ? 'Closed' : 'Open'})`;
+        rightBar.style.width = `${tensPerc}%`;
+      } else {
+        rightVal.innerText = 'Idle';
+        rightBar.style.width = '0%';
+      }
+    }
+
+    // --- Webcam Capture ---
+    const cameraUtilsObj = new Camera(videoElement, {
+      onFrame: async () => {
+        await hands.send({ image: videoElement });
+      },
+      width: 640,
+      height: 480
+    });
+
+    cameraUtilsObj.start()
+      .then(() => {
+        statusDot.className = 'status-dot';
+        statusText.innerText = 'No hands in view';
+      })
+      .catch(err => {
+        console.error("Camera permissions failed: ", err);
+        statusDot.className = 'status-dot error';
+        statusText.innerText = 'Webcam Blocked';
+        document.getElementById('help-text').innerText = 'Webcam blocked. Using beautiful idle fallback animations.';
+      });
+
+    // --- Interaction Physics & Rendering Loop ---
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      
+      const dt = clock.getDelta();
+      STATE.time += dt;
+
+      // Update control parameters
+      particleMaterial.size = STATE.particleSize;
+      
+      // Calculate smooth scale factor and turbulence from hands or fallback
+      let targetScale = 1.0;
+      let targetNoise = STATE.baseNoise;
+
+      if (STATE.leftHand.active) {
+        // Left hand: open hand (tension 0) = Scale 1.7, closed hand (tension 1) = Scale 0.35
+        targetScale = 1.7 - (STATE.leftHand.tension * 1.35);
+      } else {
+        // Fallback pulsing scale
+        targetScale = 1.0 + Math.sin(STATE.time * 1.5) * 0.2;
+      }
+
+      if (STATE.rightHand.active) {
+        // Right hand: open hand (tension 0) = Noise 0.05, closed hand (tension 1) = Noise 0.75
+        targetNoise = STATE.baseNoise + (STATE.rightHand.tension * 0.7);
+      } else {
+        // Fallback pulsing turbulence
+        targetNoise = STATE.baseNoise + (1.0 + Math.cos(STATE.time * 2.0)) * 0.08;
+      }
+
+      // Smooth out the parameters
+      STATE.scaleLerped += (targetScale - STATE.scaleLerped) * 0.1;
+      STATE.noiseLerped += (targetNoise - STATE.noiseLerped) * 0.1;
+
+      // Update particle positions
+      const positions = particleGeometry.attributes.position.array;
+      const targetArr = SHAPE_TEMPLATES[STATE.activeTemplate];
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const i3 = i * 3;
+
+        // Base target position of particle
+        let tx = targetArr[i3] * STATE.scaleLerped;
+        let ty = targetArr[i3 + 1] * STATE.scaleLerped;
+        let tz = targetArr[i3 + 2] * STATE.scaleLerped;
+
+        // Add 3D pseudo-random wave turbulence (low-frequency vector flow-field)
+        const fx = Math.sin(ty * 1.2 + STATE.time) * STATE.noiseLerped;
+        const fy = Math.cos(tx * 1.4 + STATE.time * 1.1) * STATE.noiseLerped;
+        const fz = Math.sin(tz * 1.3 + STATE.time * 0.9) * STATE.noiseLerped;
+
+        tx += fx;
+        ty += fy;
+        tz += fz;
+
+        // Apply interactive physical forces from tracked hand cursors
+        // Swirl and push/pull forces depending on proximity
+        let forceX = 0, forceY = 0, forceZ = 0;
+
+        if (STATE.leftHand.active) {
+          const dx = positions[i3] - STATE.leftHand.pos.x;
+          const dy = positions[i3 + 1] - STATE.leftHand.pos.y;
+          const dz = positions[i3 + 2] - STATE.leftHand.pos.z;
+          const distSq = dx*dx + dy*dy + dz*dz + 0.1;
+          if (distSq < 5.0) {
+            const dist = Math.sqrt(distSq);
+            // Repulsion force
+            const rep = (1.0 - dist / Math.sqrt(5.0)) * 0.45;
+            forceX += (dx / dist) * rep;
+            forceY += (dy / dist) * rep;
+            forceZ += (dz / dist) * rep;
+          }
+        }
+
+        if (STATE.rightHand.active) {
+          const dx = positions[i3] - STATE.rightHand.pos.x;
+          const dy = positions[i3 + 1] - STATE.rightHand.pos.y;
+          const dz = positions[i3 + 2] - STATE.rightHand.pos.z;
+          const distSq = dx*dx + dy*dy + dz*dz + 0.1;
+          if (distSq < 5.0) {
+            const dist = Math.sqrt(distSq);
+            // Swirling gravitational force around right hand
+            const forceVal = (1.0 - dist / Math.sqrt(5.0)) * 0.55;
+            // Cross product of distance and up vector to create horizontal orbit rotation
+            forceX += (-dy / dist) * forceVal;
+            forceY += (dx / dist) * forceVal;
+            forceZ += (dz / dist) * forceVal;
+          }
+        }
+
+        // Apply forces to target position
+        tx += forceX;
+        ty += forceY;
+        tz += forceZ;
+
+        // Lerp towards modified target
+        positions[i3]     += (tx - positions[i3])     * STATE.transitionSpeed;
+        positions[i3 + 1] += (ty - positions[i3 + 1]) * STATE.transitionSpeed;
+        positions[i3 + 2] += (tz - positions[i3 + 2]) * STATE.transitionSpeed;
+      }
+      
+      particleGeometry.attributes.position.needsUpdate = true;
+
+      // Slow orbit rotation of the entire particle system
+      particleSystem.rotation.y = STATE.time * 0.05;
+
+      // Update Controls
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // --- UI Interactions and Event Listeners ---
+    
+    // 1. Template selectors
+    const templateButtons = document.querySelectorAll('.shape-btn');
+    templateButtons.forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const targetBtn = e.currentTarget;
+        const templateName = targetBtn.dataset.template;
+        
+        templateButtons.forEach(b => b.classList.remove('active'));
+        targetBtn.classList.add('active');
+        
+        STATE.activeTemplate = templateName;
+      });
+    });
+
+    // 2. Color picker and presets
+    const colorPicker = document.getElementById('particle-color-picker');
+    const colorPresets = document.querySelectorAll('.preset-dot');
+
+    colorPicker.addEventListener('input', (e) => {
+      const col = e.target.value;
+      updateColor(col);
+      // Remove preset dot selection
+      colorPresets.forEach(dot => dot.classList.remove('active'));
+    });
+
+    colorPresets.forEach(dot => {
+      dot.addEventListener('click', (e) => {
+        const col = e.currentTarget.dataset.color;
+        updateColor(col);
+        
+        colorPresets.forEach(d => d.classList.remove('active'));
+        e.currentTarget.classList.add('active');
+        colorPicker.value = col;
+      });
+    });
+
+    function updateColor(hexColor) {
+      STATE.currentColor = hexColor;
+      particleMaterial.color.set(hexColor);
+      // Dynamically style the glow ring color
+      document.documentElement.style.setProperty('--accent-color', hexColor);
+      document.documentElement.style.setProperty('--accent-glow', hexColor + '99');
+      // Subtle background light shift
+      pointLight1.color.set(hexColor);
+    }
+
+    // 3. UI Sliders
+    const sliderSize = document.getElementById('slider-size');
+    const valSize = document.getElementById('val-size');
+    sliderSize.addEventListener('input', (e) => {
+      STATE.particleSize = parseFloat(e.target.value);
+      valSize.innerText = STATE.particleSize.toFixed(3);
+    });
+
+    const sliderSpeed = document.getElementById('slider-speed');
+    const valSpeed = document.getElementById('val-speed');
+    sliderSpeed.addEventListener('input', (e) => {
+      STATE.transitionSpeed = parseFloat(e.target.value);
+      valSpeed.innerText = STATE.transitionSpeed.toFixed(3);
+    });
+
+    const sliderNoise = document.getElementById('slider-noise');
+    const valNoise = document.getElementById('val-noise');
+    sliderNoise.addEventListener('input', (e) => {
+      STATE.baseNoise = parseFloat(e.target.value);
+      valNoise.innerText = STATE.baseNoise.toFixed(2);
+    });
+
+    // 4. Webcam preview window toggle (minimize/maximize)
+    const webcamWindow = document.getElementById('webcam-window');
+    const webcamToggleBtn = document.getElementById('webcam-toggle-btn');
+    let isPreviewCollapsed = false;
+
+    webcamToggleBtn.addEventListener('click', () => {
+      isPreviewCollapsed = !isPreviewCollapsed;
+      if (isPreviewCollapsed) {
+        webcamWindow.classList.add('collapsed');
+        webcamToggleBtn.querySelector('span').innerText = 'visibility_off';
+      } else {
+        webcamWindow.classList.remove('collapsed');
+        webcamToggleBtn.querySelector('span').innerText = 'visibility';
+      }
+    });
+
+    // 5. Window Resize Handler
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Start render loop
+    animate();
+  </script>
+</body>
+</html>
